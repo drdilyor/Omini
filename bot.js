@@ -74,16 +74,24 @@ const stripPrefix = (text) =>
 const speakerTag = (message) => message.author.username;
 
 async function askLLM(messages) {
-  const res = await fetch(`${LLM_URL}/v1/chat/completions`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      messages: [{ role: "system", content: systemPrompt() }, ...messages],
-      cache_prompt: true, // reuse KV cache for the shared prompt prefix (llama-server default, made explicit)
-      chat_template_kwargs: { enable_thinking: false },
-      max_tokens: 500, // "repeat oxey forever" otherwise runs until the context is full
-    }),
+  const body = JSON.stringify({
+    messages: [{ role: "system", content: systemPrompt() }, ...messages],
+    cache_prompt: true, // reuse KV cache for the shared prompt prefix (llama-server default, made explicit)
+    chat_template_kwargs: { enable_thinking: false },
+    max_tokens: 500, // "repeat oxey forever" otherwise runs until the context is full
   });
+  // llama-server answers 503 while it loads the model, which can take a minute after it starts.
+  let res;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    res = await fetch(`${LLM_URL}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+    if (res.status !== 503) break;
+    await res.text();
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
   if (!res.ok) throw new Error(`llama-server returned ${res.status}: ${await res.text()}`);
   const data = await res.json();
   const t = data.timings;
