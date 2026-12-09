@@ -80,6 +80,9 @@ async function askLLM(messages) {
     cache_prompt: true, // reuse KV cache for the shared prompt prefix (llama-server default, made explicit)
     chat_template_kwargs: { enable_thinking: false },
     max_tokens: 500, // "repeat oxey forever" otherwise runs until the context is full
+    dry_multiplier: 0.9,
+    // The default breakers include ":", which lets ":garfsmie: :garfsmie: ..." repeat unpenalized.
+    dry_sequence_breakers: ["\n"],
   });
   // llama-server answers 503 while it loads the model, which can take a minute after it starts.
   let res;
