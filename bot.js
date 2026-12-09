@@ -3,7 +3,7 @@ import { Client, GatewayIntentBits, Partials } from "discord.js";
 
 const TOKEN = process.env.BOT_TOKEN;
 const LLM_URL = (process.env.LLM_URL || "http://127.0.0.1:8080").replace(/\/$/, "");
-const PREFIX = process.env.PREFIX || "!gpt";
+const PREFIX = process.env.PREFIX || "!oxey";
 const MAX_HISTORY = Number(process.env.MAX_HISTORY || 30); // messages of memory kept per channel
 const RESET_USERS = (process.env.RESET_USERS || "").split(",").filter(Boolean); // user IDs; empty means anyone
 const PROMPT_FILE = new URL("./prompt.txt", import.meta.url);
