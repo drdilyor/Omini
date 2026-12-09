@@ -1,11 +1,12 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { Client, GatewayIntentBits, Partials } from "discord.js";
 
 const TOKEN = process.env.BOT_TOKEN;
 const LLM_URL = (process.env.LLM_URL || "http://127.0.0.1:8080").replace(/\/$/, "");
 const PREFIX = process.env.PREFIX || "!gpt";
-const MAX_CHAIN = Number(process.env.MAX_CHAIN || 20); // max messages of reply history to send
+const MAX_HISTORY = Number(process.env.MAX_HISTORY || 80); // messages of memory kept per channel
 const PROMPT_FILE = new URL("./prompt.txt", import.meta.url);
+const HISTORY_FILE = new URL("./history.json", import.meta.url);
 
 // Re-read on every request so edits to prompt.txt apply without a restart.
 function systemPrompt() {
@@ -20,6 +21,39 @@ if (!TOKEN) {
   console.error("BOT_TOKEN is missing. Put it in .env");
   process.exit(1);
 }
+
+// ---- Per-channel conversation memory (persisted to history.json) ----
+
+let histories = {};
+try {
+  histories = JSON.parse(readFileSync(HISTORY_FILE, "utf8"));
+} catch {
+  /* no saved history yet */
+}
+
+function saveHistories() {
+  const tmp = new URL("./history.json.tmp", import.meta.url);
+  writeFileSync(tmp, JSON.stringify(histories));
+  renameSync(tmp, HISTORY_FILE);
+}
+
+// Trim in big chunks (down to half) rather than one message at a time, so the
+// prompt prefix stays identical between requests and llama-server's KV cache is reused.
+function trimHistory(history) {
+  if (history.length <= MAX_HISTORY) return;
+  history.splice(0, history.length - Math.floor(MAX_HISTORY / 2));
+  while (history.length && history[0].role !== "user") history.shift();
+}
+
+// Process one request at a time per channel so the history stays in order.
+const queues = new Map();
+function enqueue(channelId, task) {
+  const next = (queues.get(channelId) ?? Promise.resolve()).then(task, task);
+  queues.set(channelId, next);
+  return next;
+}
+
+// ---- Discord ----
 
 const client = new Client({
   intents: [
@@ -43,34 +77,19 @@ function speakerTag(message) {
   return roles?.length ? `${message.author.username} [roles: ${roles.join(", ")}]` : message.author.username;
 }
 
-// Walk the reply chain upward to build conversation history (oldest first).
-async function buildHistory(message) {
-  const history = [];
-  let current = message;
-  while (current && history.length < MAX_CHAIN) {
-    const isBot = current.author.id === client.user.id;
-    const content = isBot ? current.content : `${speakerTag(current)}: ${stripPrefix(current.content)}`;
-    history.unshift({ role: isBot ? "assistant" : "user", content });
-    if (!current.reference?.messageId) break;
-    try {
-      current = await current.fetchReference();
-    } catch {
-      break; // referenced message deleted or inaccessible
-    }
-  }
-  return history;
-}
-
 async function askLLM(messages) {
   const res = await fetch(`${LLM_URL}/v1/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       messages: [{ role: "system", content: systemPrompt() }, ...messages],
+      cache_prompt: true, // reuse KV cache for the shared prompt prefix (llama-server default, made explicit)
     }),
   });
   if (!res.ok) throw new Error(`llama-server returned ${res.status}: ${await res.text()}`);
   const data = await res.json();
+  const t = data.timings;
+  if (t) console.log(`   tokens: ${t.cache_n ?? "?"} cached, ${t.prompt_n} new prompt, ${t.predicted_n} generated`);
   let text = data.choices?.[0]?.message?.content ?? "";
   // Strip reasoning blocks some models emit
   text = text.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
@@ -111,24 +130,23 @@ async function isReplyToBot(message) {
   }
 }
 
-client.on("messageCreate", async (message) => {
-  if (message.author.bot) return;
-
-  const hasPrefix = message.content.toLowerCase().startsWith(PREFIX);
-  if (!hasPrefix && !(await isReplyToBot(message))) return;
-  if (hasPrefix && !stripPrefix(message.content)) {
-    await message.reply(`Usage: \`${PREFIX} <your message>\``);
-    return;
-  }
-
+async function respond(message) {
   await message.channel.sendTyping().catch(() => {});
   const typing = setInterval(() => message.channel.sendTyping().catch(() => {}), 8000);
 
   try {
-    const history = await buildHistory(message);
-    console.log("→", JSON.stringify(history));
-    const answer = cleanReply(await askLLM(history), message.author.username);
+    const history = (histories[message.channelId] ??= []);
+    const turn = { role: "user", content: `${speakerTag(message)}: ${stripPrefix(message.content)}` };
+    console.log("→", JSON.stringify(turn.content), `(+${history.length} earlier)`);
+
+    const answer = cleanReply(await askLLM([...history, turn]), message.author.username);
     console.log("←", JSON.stringify(answer));
+
+    // Only remember the exchange once it succeeded.
+    history.push(turn, { role: "assistant", content: answer });
+    trimHistory(history);
+    saveHistories();
+
     const [first, ...rest] = splitMessage(answer);
     let last = await message.reply({ content: first, allowedMentions: { repliedUser: true, parse: [] } });
     for (const part of rest) {
@@ -143,6 +161,19 @@ client.on("messageCreate", async (message) => {
   } finally {
     clearInterval(typing);
   }
+}
+
+client.on("messageCreate", async (message) => {
+  if (message.author.bot) return;
+
+  const hasPrefix = message.content.toLowerCase().startsWith(PREFIX);
+  if (!hasPrefix && !(await isReplyToBot(message))) return;
+  if (hasPrefix && !stripPrefix(message.content)) {
+    await message.reply(`Usage: \`${PREFIX} <your message>\``);
+    return;
+  }
+
+  enqueue(message.channelId, () => respond(message));
 });
 
 client.once("clientReady", () => {
