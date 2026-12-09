@@ -17,7 +17,7 @@ The bot keeps one running memory shared by all server channels (each DM gets its
    ```
    BOT_TOKEN=your-discord-bot-token
    ```
-   Optional: `LLM_URL` (default `http://127.0.0.1:8080`), `PREFIX` (default `!gpt`), `MAX_HISTORY` (default 40), `RESET_USERS` (comma-separated Discord user IDs allowed to reset the server memory; default anyone).
+   Optional: `LLM_URL` (default `http://127.0.0.1:8080`), `PREFIX` (default `!gpt`), `MAX_HISTORY` (default 20), `RESET_USERS` (comma-separated Discord user IDs allowed to reset the server memory; default anyone).
 
 The system prompt lives in `prompt.txt` — edits apply immediately, no restart needed.
 3. Enable **Message Content Intent** for the bot in the Discord developer portal.
