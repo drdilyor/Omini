@@ -9,6 +9,11 @@ const RESET_USERS = (process.env.RESET_USERS || "").split(",").filter(Boolean); 
 const PROMPT_FILE = new URL("./prompt.txt", import.meta.url);
 const HISTORY_FILE = new URL("./history.json", import.meta.url);
 
+// Sent after the conversation: without it the model copies the shape of its own recent replies
+// (stacked emotes, the same opener, several paragraphs) until every reply looks the same.
+const STYLE_REMINDER =
+  "Reminder: answer only the last message, as oxey. Write it fresh: don't copy how your earlier replies are built, how they start or end, or which emote they use. Usually one short line. Often no emote; never more than one.";
+
 // Re-read on every request so edits to prompt.txt apply without a restart.
 function systemPrompt() {
   try {
@@ -76,7 +81,7 @@ const speakerTag = (message) => message.author.username;
 
 async function askLLM(messages) {
   const body = JSON.stringify({
-    messages: [{ role: "system", content: systemPrompt() }, ...messages],
+    messages: [{ role: "system", content: systemPrompt() }, ...messages, { role: "system", content: STYLE_REMINDER }],
     cache_prompt: true, // reuse KV cache for the shared prompt prefix (llama-server default, made explicit)
     chat_template_kwargs: { enable_thinking: false },
     max_tokens: 500, // "repeat oxey forever" otherwise runs until the context is full
