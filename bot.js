@@ -81,6 +81,7 @@ async function askLLM(messages) {
       messages: [{ role: "system", content: systemPrompt() }, ...messages],
       cache_prompt: true, // reuse KV cache for the shared prompt prefix (llama-server default, made explicit)
       chat_template_kwargs: { enable_thinking: false },
+      max_tokens: 500, // "repeat oxey forever" otherwise runs until the context is full
     }),
   });
   if (!res.ok) throw new Error(`llama-server returned ${res.status}: ${await res.text()}`);
@@ -97,7 +98,7 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // Small models sometimes prefix "Omini:" / "username [roles: ...]:" or wrap the line in quotes.
 function cleanReply(text, username) {
-  const label = new RegExp(`^\\**(omini|${escapeRe(username)})(\\s*\\[[^\\]]*\\])?\\s*(\\*\\*:|:\\*\\*|:)\\s*`, "i");
+  const label = new RegExp(`^\\**(oxey|${escapeRe(username)})(\\s*\\[[^\\]]*\\])?\\s*(\\*\\*:|:\\*\\*|:)\\s*`, "i");
   text = text.replace(label, "").trim();
   if (/^"[^"]*"$/.test(text)) text = text.slice(1, -1);
   return text || "...";
@@ -115,6 +116,18 @@ function namesToEmotes(text, guild) {
     const emoji = find(guild?.emojis.cache) ?? find(client.emojis.cache);
     return emoji ? emoji.toString() : match;
   });
+}
+
+// The model tends to echo the question as its own paragraph, put an emote on a line of its own, and
+// ramble on after a blank line. Keep the first real paragraph as the message and the first
+// emote-only paragraph as a reaction.
+function shapeReply(text, question, guild) {
+  const paragraphs = text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter((p) => p && p.toLowerCase() !== question.trim().toLowerCase());
+  const isEmote = (p) => isSingleEmoji(namesToEmotes(p, guild));
+  return { reaction: paragraphs.find(isEmote), text: paragraphs.find((p) => !isEmote(p)) };
 }
 
 // Discord limits messages to 2000 chars.
@@ -150,27 +163,27 @@ async function respond(message) {
     const turn = { role: "user", content: `${speakerTag(message)}: ${emotesToNames(stripPrefix(message.content))}` };
     console.log("→", JSON.stringify(turn.content), `(+${history.length} earlier)`);
 
-    const answer = cleanReply(await askLLM([...history, turn]), message.author.username);
-    console.log("←", JSON.stringify(answer));
+    const raw = cleanReply(await askLLM([...history, turn]), message.author.username);
+    let { reaction, text } = shapeReply(raw, emotesToNames(stripPrefix(message.content)), message.guild);
+    if (!reaction && !text) text = raw;
+    console.log("←", JSON.stringify(raw), "⇒", JSON.stringify({ reaction, text }));
 
-    // Only remember the exchange once it succeeded.
-    history.push(turn, { role: "assistant", content: answer });
+    // Remember what was shown, not the ramble, so the model doesn't learn to ramble from itself.
+    history.push(turn, { role: "assistant", content: [text, reaction].filter(Boolean).join(" ") });
     trimHistory(history);
     saveHistories();
 
-    const shown = namesToEmotes(answer, message.guild);
-
-    // A reply that is just one emoji becomes a reaction instead of a message.
-    if (isSingleEmoji(shown)) {
+    if (reaction) {
       try {
-        await message.react(shown);
-        return;
+        await message.react(namesToEmotes(reaction, message.guild));
       } catch (err) {
         console.error("react failed, replying instead:", err.message);
+        text = [text, reaction].filter(Boolean).join(" ");
       }
     }
+    if (!text) return;
 
-    const [first, ...rest] = splitMessage(shown);
+    const [first, ...rest] = splitMessage(namesToEmotes(text, message.guild));
     let last = await message.reply({ content: first, allowedMentions: { repliedUser: true, parse: [] } });
     for (const part of rest) {
       last = await last.reply({ content: part, allowedMentions: { parse: [] } });
