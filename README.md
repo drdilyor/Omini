@@ -1,0 +1,23 @@
+# Omini
+
+A fun Discord bot that chats using a local LLM served by [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama-server`.
+
+## Usage
+- `!gpt <message>` — ask the bot something
+- Reply to any of the bot's messages to continue the conversation (the whole reply chain is sent as context)
+
+## Setup (NixOS)
+1. Start the LLM in another terminal:
+   ```sh
+   llama-server -m path/to/model.gguf --port 8080
+   ```
+2. Create `.env`:
+   ```
+   BOT_TOKEN=your-discord-bot-token
+   ```
+   Optional: `LLM_URL` (default `http://127.0.0.1:8080`), `PREFIX` (default `!gpt`), `SYSTEM_PROMPT`, `MAX_CHAIN` (default 20).
+3. Enable **Message Content Intent** for the bot in the Discord developer portal.
+4. Run:
+   ```sh
+   nix-shell --run 'npm install && npm start'
+   ```

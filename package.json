@@ -1,0 +1,14 @@
+{
+  "name": "omini",
+  "version": "0.1.0",
+  "description": "A fun Discord bot that chats using a local LLM via llama-server",
+  "type": "module",
+  "main": "bot.js",
+  "scripts": {
+    "start": "node --env-file=.env bot.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "discord.js": "^14.28.1"
+  }
+}
