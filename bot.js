@@ -77,6 +77,16 @@ async function askLLM(messages) {
   return text || "*(no response)*";
 }
 
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Small models sometimes prefix "Omini:" / "username [roles: ...]:" or wrap the line in quotes.
+function cleanReply(text, username) {
+  const label = new RegExp(`^\\**(omini|${escapeRe(username)})(\\s*\\[[^\\]]*\\])?\\s*(\\*\\*:|:\\*\\*|:)\\s*`, "i");
+  text = text.replace(label, "").trim();
+  if (/^"[^"]*"$/.test(text)) text = text.slice(1, -1);
+  return text || "...";
+}
+
 // Discord limits messages to 2000 chars.
 function splitMessage(text, limit = 2000) {
   const parts = [];
@@ -117,7 +127,7 @@ client.on("messageCreate", async (message) => {
   try {
     const history = await buildHistory(message);
     console.log("→", JSON.stringify(history));
-    const answer = await askLLM(history);
+    const answer = cleanReply(await askLLM(history), message.author.username);
     console.log("←", JSON.stringify(answer));
     const [first, ...rest] = splitMessage(answer);
     let last = await message.reply({ content: first, allowedMentions: { repliedUser: true, parse: [] } });
