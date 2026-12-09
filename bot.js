@@ -152,15 +152,21 @@ function namesToMentions(text) {
 }
 
 // The model tends to echo the question as its own paragraph, put an emote on a line of its own, and
-// ramble on after a blank line. Keep the first real paragraph as the message and the first
-// emote-only paragraph as a reaction.
-function shapeReply(text, question, guild) {
-  const paragraphs = text
-    .split(/\n\s*\n/)
-    .map((p) => p.trim())
-    .filter((p) => p && p.toLowerCase() !== question.trim().toLowerCase());
-  const isEmote = (p) => isSingleEmoji(namesToEmotes(p, guild));
-  return { reaction: paragraphs.find(isEmote), text: paragraphs.find((p) => !isEmote(p)) };
+// sometimes carries on writing the chat for other people ("name: ..."). Drop the echo, turn the first
+// emote-only paragraph into a reaction, and stop where it starts speaking for someone else.
+// Paragraphs are only compared trimmed, so indentation inside code blocks survives.
+function shapeReply(text, question, speakers, guild) {
+  const isEcho = (p) => p.trim().toLowerCase() === question.trim().toLowerCase();
+  const isSomeoneElse = (p) => speakers.some((name) => p.trim().toLowerCase().startsWith(`${name.toLowerCase()}:`));
+  const isEmote = (p) => isSingleEmoji(namesToEmotes(p.trim(), guild));
+  const paragraphs = [];
+  for (const p of text.split(/\n[ \t]*\n/)) {
+    if (isSomeoneElse(p)) break;
+    if (p.trim() && !isEcho(p)) paragraphs.push(p);
+  }
+  const reaction = paragraphs.find(isEmote)?.trim();
+  const rest = paragraphs.filter((p) => !isEmote(p)).join("\n\n").trim();
+  return { reaction, text: rest || undefined };
 }
 
 // Discord limits messages to 2000 chars.
@@ -198,11 +204,12 @@ async function respond(message) {
     console.log("→", JSON.stringify(turn.content), `(+${history.length} earlier)`);
 
     const raw = cleanReply(await askLLM([...history, turn]), message.author.username);
-    let { reaction, text } = shapeReply(raw, said, message.guild);
+    const speakers = ["oxey", message.author.username, ...history.map((m) => m.content.split(":")[0])];
+    let { reaction, text } = shapeReply(raw, said, speakers, message.guild);
     if (!reaction && !text) text = raw;
     console.log("←", JSON.stringify(raw), "⇒", JSON.stringify({ reaction, text }));
 
-    // Remember what was shown, not the ramble, so the model doesn't learn to ramble from itself.
+    // Remember what was shown, so the model doesn't learn the echoes and fake turns from itself.
     history.push(turn, { role: "assistant", content: [text, reaction].filter(Boolean).join(" ") });
     trimHistory(history);
     saveHistories();
