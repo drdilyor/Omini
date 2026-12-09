@@ -127,6 +127,30 @@ function namesToEmotes(text, guild) {
   });
 }
 
+// username -> user ID of everyone seen talking, so the model can write @name and actually ping them.
+const knownUsers = new Map();
+const MAX_PINGS = 5;
+
+const mentionsToNames = (message, text) =>
+  text.replace(/<@!?(\d+)>/g, (match, id) => {
+    const user = message.mentions.users.get(id);
+    return user ? `@${user.username}` : match;
+  });
+
+// Usernames may end in dots, so "@reeve_." is tried whole before treating the dot as punctuation.
+function namesToMentions(text) {
+  const ids = new Set();
+  const content = text.replace(/(?<!\w)@([\w.]+)/g, (match, name) => {
+    const trimmed = name.replace(/\.+$/, "");
+    const [username, rest] = knownUsers.has(name.toLowerCase()) ? [name, ""] : [trimmed, name.slice(trimmed.length)];
+    const id = knownUsers.get(username.toLowerCase());
+    if (!id || (ids.size >= MAX_PINGS && !ids.has(id))) return match;
+    ids.add(id);
+    return `<@${id}>${rest}`;
+  });
+  return { content, users: [...ids] };
+}
+
 // The model tends to echo the question as its own paragraph, put an emote on a line of its own, and
 // ramble on after a blank line. Keep the first real paragraph as the message and the first
 // emote-only paragraph as a reaction.
@@ -169,11 +193,12 @@ async function respond(message) {
 
   try {
     const history = (histories[contextKey(message)] ??= []);
-    const turn = { role: "user", content: `${speakerTag(message)}: ${emotesToNames(stripPrefix(message.content))}` };
+    const said = emotesToNames(mentionsToNames(message, stripPrefix(message.content)));
+    const turn = { role: "user", content: `${speakerTag(message)}: ${said}` };
     console.log("→", JSON.stringify(turn.content), `(+${history.length} earlier)`);
 
     const raw = cleanReply(await askLLM([...history, turn]), message.author.username);
-    let { reaction, text } = shapeReply(raw, emotesToNames(stripPrefix(message.content)), message.guild);
+    let { reaction, text } = shapeReply(raw, said, message.guild);
     if (!reaction && !text) text = raw;
     console.log("←", JSON.stringify(raw), "⇒", JSON.stringify({ reaction, text }));
 
@@ -192,10 +217,11 @@ async function respond(message) {
     }
     if (!text) return;
 
-    const [first, ...rest] = splitMessage(namesToEmotes(text, message.guild));
-    let last = await message.reply({ content: first, allowedMentions: { repliedUser: true, parse: [] } });
+    const { content, users } = namesToMentions(namesToEmotes(text, message.guild));
+    const [first, ...rest] = splitMessage(content);
+    let last = await message.reply({ content: first, allowedMentions: { repliedUser: true, parse: [], users } });
     for (const part of rest) {
-      last = await last.reply({ content: part, allowedMentions: { parse: [] } });
+      last = await last.reply({ content: part, allowedMentions: { parse: [], users } });
     }
   } catch (err) {
     console.error(err);
@@ -210,6 +236,10 @@ async function respond(message) {
 
 client.on("messageCreate", async (message) => {
   if (message.author.bot) return;
+  knownUsers.set(message.author.username.toLowerCase(), message.author.id);
+  for (const user of message.mentions.users.values()) {
+    if (!user.bot) knownUsers.set(user.username.toLowerCase(), user.id);
+  }
 
   const hasPrefix = message.content.toLowerCase().startsWith(PREFIX);
   if (!hasPrefix && !(await isReplyToBot(message))) return;
