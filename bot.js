@@ -34,15 +34,22 @@ const client = new Client({
 const stripPrefix = (text) =>
   text.toLowerCase().startsWith(PREFIX) ? text.slice(PREFIX.length).trim() : text.trim();
 
+// "username [roles: Admin, Mod]" — roles highest first, @everyone omitted. No roles in DMs.
+function speakerTag(message) {
+  const roles = message.member?.roles.cache
+    .filter((r) => r.id !== message.guild.id)
+    .sort((a, b) => b.position - a.position)
+    .map((r) => r.name);
+  return roles?.length ? `${message.author.username} [roles: ${roles.join(", ")}]` : message.author.username;
+}
+
 // Walk the reply chain upward to build conversation history (oldest first).
 async function buildHistory(message) {
   const history = [];
   let current = message;
   while (current && history.length < MAX_CHAIN) {
     const isBot = current.author.id === client.user.id;
-    const content = isBot
-      ? current.content
-      : `${current.member?.displayName ?? current.author.username}: ${stripPrefix(current.content)}`;
+    const content = isBot ? current.content : `${speakerTag(current)}: ${stripPrefix(current.content)}`;
     history.unshift({ role: isBot ? "assistant" : "user", content });
     if (!current.reference?.messageId) break;
     try {
