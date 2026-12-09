@@ -4,7 +4,7 @@ import { Client, GatewayIntentBits, Partials } from "discord.js";
 const TOKEN = process.env.BOT_TOKEN;
 const LLM_URL = (process.env.LLM_URL || "http://127.0.0.1:8080").replace(/\/$/, "");
 const PREFIX = process.env.PREFIX || "!gpt";
-const MAX_HISTORY = Number(process.env.MAX_HISTORY || 80); // messages of memory kept per channel
+const MAX_HISTORY = Number(process.env.MAX_HISTORY || 20); // messages of memory kept per channel
 const PROMPT_FILE = new URL("./prompt.txt", import.meta.url);
 const HISTORY_FILE = new URL("./history.json", import.meta.url);
 
@@ -37,11 +37,11 @@ function saveHistories() {
   renameSync(tmp, HISTORY_FILE);
 }
 
-// Trim in big chunks (down to half) rather than one message at a time, so the
-// prompt prefix stays identical between requests and llama-server's KV cache is reused.
+// Trim five at a time rather than one message at a time, so the prompt prefix
+// stays identical for a few requests and llama-server's KV cache is reused.
 function trimHistory(history) {
   if (history.length <= MAX_HISTORY) return;
-  history.splice(0, history.length - Math.floor(MAX_HISTORY / 2));
+  history.splice(0, history.length - (MAX_HISTORY - 5));
   while (history.length && history[0].role !== "user") history.shift();
 }
 
