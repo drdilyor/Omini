@@ -1,12 +1,20 @@
+import { readFileSync } from "node:fs";
 import { Client, GatewayIntentBits, Partials } from "discord.js";
 
 const TOKEN = process.env.BOT_TOKEN;
 const LLM_URL = (process.env.LLM_URL || "http://127.0.0.1:8080").replace(/\/$/, "");
 const PREFIX = process.env.PREFIX || "!gpt";
 const MAX_CHAIN = Number(process.env.MAX_CHAIN || 20); // max messages of reply history to send
-const SYSTEM_PROMPT =
-  process.env.SYSTEM_PROMPT ||
-  "You are Omini, a fun and witty Discord bot. Keep replies short and casual unless asked for detail. You can use Discord markdown.";
+const PROMPT_FILE = new URL("./prompt.txt", import.meta.url);
+
+// Re-read on every request so edits to prompt.txt apply without a restart.
+function systemPrompt() {
+  try {
+    return readFileSync(PROMPT_FILE, "utf8").trim();
+  } catch {
+    return "You are Omini, a fun and witty member of a Discord server. Keep replies short and casual.";
+  }
+}
 
 if (!TOKEN) {
   console.error("BOT_TOKEN is missing. Put it in .env");
@@ -51,8 +59,7 @@ async function askLLM(messages) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      messages: [{ role: "system", content: SYSTEM_PROMPT }, ...messages],
-      temperature: 0.8,
+      messages: [{ role: "system", content: systemPrompt() }, ...messages],
     }),
   });
   if (!res.ok) throw new Error(`llama-server returned ${res.status}: ${await res.text()}`);
@@ -102,7 +109,9 @@ client.on("messageCreate", async (message) => {
 
   try {
     const history = await buildHistory(message);
+    console.log("→", JSON.stringify(history));
     const answer = await askLLM(history);
+    console.log("←", JSON.stringify(answer));
     const [first, ...rest] = splitMessage(answer);
     let last = await message.reply({ content: first, allowedMentions: { repliedUser: true, parse: [] } });
     for (const part of rest) {

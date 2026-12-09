@@ -15,7 +15,9 @@ A fun Discord bot that chats using a local LLM served by [llama.cpp](https://git
    ```
    BOT_TOKEN=your-discord-bot-token
    ```
-   Optional: `LLM_URL` (default `http://127.0.0.1:8080`), `PREFIX` (default `!gpt`), `SYSTEM_PROMPT`, `MAX_CHAIN` (default 20).
+   Optional: `LLM_URL` (default `http://127.0.0.1:8080`), `PREFIX` (default `!gpt`), `MAX_CHAIN` (default 20).
+
+The system prompt lives in `prompt.txt` — edits apply immediately, no restart needed.
 3. Enable **Message Content Intent** for the bot in the Discord developer portal.
 4. Run:
    ```sh
