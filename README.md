@@ -4,6 +4,7 @@ A fun Discord bot that chats using a local LLM served by [llama.cpp](https://git
 
 ## Usage
 - `!oxey <message>` — ask the bot something
+- `!oxey model` — show which model llama-server is running
 - Reply to any of the bot's messages to talk to it without the prefix
 
 The bot keeps one running memory shared by all server channels (each DM gets its own): every `!oxey` message and reply to the bot is appended to it (saved in `history.json`, last `MAX_HISTORY` messages), regardless of reply structure.

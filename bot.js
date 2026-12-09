@@ -106,6 +106,13 @@ async function askLLM(messages) {
   return text || "*(no response)*";
 }
 
+async function modelName() {
+  const res = await fetch(`${LLM_URL}/props`);
+  if (!res.ok) throw new Error(`llama-server returned ${res.status}: ${await res.text()}`);
+  const props = await res.json();
+  return props.model_path?.split("/").pop().replace(/\.gguf$/, "") || props.model_alias;
+}
+
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // Small models sometimes prefix "Omini:" / "username [roles: ...]:" or wrap the line in quotes.
@@ -254,7 +261,9 @@ client.on("messageCreate", async (message) => {
   const hasPrefix = message.content.toLowerCase().startsWith(PREFIX);
   if (!hasPrefix && !(await isReplyToBot(message))) return;
   if (hasPrefix && !stripPrefix(message.content)) {
-    await message.reply(`Usage: \`${PREFIX} <your message>\` · \`${PREFIX} reset\` clears the memory`);
+    await message.reply(
+      `Usage: \`${PREFIX} <your message>\` · \`${PREFIX} reset\` clears the memory · \`${PREFIX} model\` shows the model`,
+    );
     return;
   }
   // In a server, a reset from anyone not in RESET_USERS goes to the model like any other message.
@@ -266,6 +275,15 @@ client.on("messageCreate", async (message) => {
       console.log(`memory reset (${contextKey(message)}) by ${message.author.username}`);
       await message.reply(message.guildId ? "🧹 Memory wiped." : "🧹 Memory wiped for this DM.").catch(() => {});
     });
+    return;
+  }
+
+  if (hasPrefix && stripPrefix(message.content).toLowerCase() === "model") {
+    const reply = await modelName().then(
+      (name) => `🧠 ${name}`,
+      (err) => (err.cause?.code === "ECONNREFUSED" ? "🧠💤 My brain (llama-server) is offline right now." : `⚠️ ${err.message}`),
+    );
+    await message.reply(reply).catch(() => {});
     return;
   }
 
