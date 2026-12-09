@@ -6,7 +6,7 @@ A fun Discord bot that chats using a local LLM served by [llama.cpp](https://git
 - `!gpt <message>` — ask the bot something
 - Reply to any of the bot's messages to talk to it without the prefix
 
-The bot keeps a running memory per channel: every `!gpt` message and reply to the bot is appended to that channel's history (saved in `history.json`, last `MAX_HISTORY` messages), regardless of reply structure.
+The bot keeps one running memory shared by all server channels (each DM gets its own): every `!gpt` message and reply to the bot is appended to it (saved in `history.json`, last `MAX_HISTORY` messages), regardless of reply structure.
 
 ## Setup (NixOS)
 1. Start the LLM in another terminal:

@@ -45,11 +45,14 @@ function trimHistory(history) {
   while (history.length && history[0].role !== "user") history.shift();
 }
 
-// Process one request at a time per channel so the history stays in order.
+// All server channels share one memory; each DM conversation gets its own.
+const contextKey = (message) => (message.guildId ? "shared" : `dm:${message.channelId}`);
+
+// Process one request at a time per context so the history stays in order.
 const queues = new Map();
-function enqueue(channelId, task) {
-  const next = (queues.get(channelId) ?? Promise.resolve()).then(task, task);
-  queues.set(channelId, next);
+function enqueue(key, task) {
+  const next = (queues.get(key) ?? Promise.resolve()).then(task, task);
+  queues.set(key, next);
   return next;
 }
 
@@ -130,7 +133,7 @@ async function respond(message) {
   const typing = setInterval(() => message.channel.sendTyping().catch(() => {}), 8000);
 
   try {
-    const history = (histories[message.channelId] ??= []);
+    const history = (histories[contextKey(message)] ??= []);
     const turn = { role: "user", content: `${speakerTag(message)}: ${stripPrefix(message.content)}` };
     console.log("→", JSON.stringify(turn.content), `(+${history.length} earlier)`);
 
@@ -174,20 +177,20 @@ client.on("messageCreate", async (message) => {
   const hasPrefix = message.content.toLowerCase().startsWith(PREFIX);
   if (!hasPrefix && !(await isReplyToBot(message))) return;
   if (hasPrefix && !stripPrefix(message.content)) {
-    await message.reply(`Usage: \`${PREFIX} <your message>\` · \`${PREFIX} reset\` clears this channel's memory`);
+    await message.reply(`Usage: \`${PREFIX} <your message>\` · \`${PREFIX} reset\` clears the memory`);
     return;
   }
   if (hasPrefix && stripPrefix(message.content).toLowerCase() === "reset") {
-    enqueue(message.channelId, async () => {
-      delete histories[message.channelId];
+    enqueue(contextKey(message), async () => {
+      delete histories[contextKey(message)];
       saveHistories();
-      console.log(`memory reset in channel ${message.channelId} by ${message.author.username}`);
-      await message.reply("🧹 Memory wiped for this channel.").catch(() => {});
+      console.log(`memory reset (${contextKey(message)}) by ${message.author.username}`);
+      await message.reply(message.guildId ? "🧹 Memory wiped." : "🧹 Memory wiped for this DM.").catch(() => {});
     });
     return;
   }
 
-  enqueue(message.channelId, () => respond(message));
+  enqueue(contextKey(message), () => respond(message));
 });
 
 client.once("clientReady", () => {
