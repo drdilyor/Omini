@@ -80,6 +80,7 @@ async function askLLM(messages) {
     body: JSON.stringify({
       messages: [{ role: "system", content: systemPrompt() }, ...messages],
       cache_prompt: true, // reuse KV cache for the shared prompt prefix (llama-server default, made explicit)
+      chat_template_kwargs: { enable_thinking: false },
     }),
   });
   if (!res.ok) throw new Error(`llama-server returned ${res.status}: ${await res.text()}`);
@@ -102,7 +103,19 @@ function cleanReply(text, username) {
   return text || "...";
 }
 
-const isSingleEmoji = (text) => /^\p{RGI_Emoji}$/v.test(text);
+const isSingleEmoji = (text) => /^(\p{RGI_Emoji}|<a?:\w+:\d+>)$/v.test(text);
+
+// The model sees and writes custom emotes as :name:; Discord needs <:name:id>.
+const emotesToNames = (text) => text.replace(/<a?:(\w+):\d+>/g, ":$1:");
+function namesToEmotes(text, guild) {
+  // The model sometimes drops the closing colon, so it's optional; only known emote names are replaced.
+  return text.replace(/(?<![<\w]):(\w+):?(?!\d)/g, (match, name) => {
+    const find = (cache) =>
+      cache?.find((e) => e.name === name) ?? cache?.find((e) => e.name.toLowerCase() === name.toLowerCase());
+    const emoji = find(guild?.emojis.cache) ?? find(client.emojis.cache);
+    return emoji ? emoji.toString() : match;
+  });
+}
 
 // Discord limits messages to 2000 chars.
 function splitMessage(text, limit = 2000) {
@@ -134,7 +147,7 @@ async function respond(message) {
 
   try {
     const history = (histories[contextKey(message)] ??= []);
-    const turn = { role: "user", content: `${speakerTag(message)}: ${stripPrefix(message.content)}` };
+    const turn = { role: "user", content: `${speakerTag(message)}: ${emotesToNames(stripPrefix(message.content))}` };
     console.log("→", JSON.stringify(turn.content), `(+${history.length} earlier)`);
 
     const answer = cleanReply(await askLLM([...history, turn]), message.author.username);
@@ -145,17 +158,19 @@ async function respond(message) {
     trimHistory(history);
     saveHistories();
 
+    const shown = namesToEmotes(answer, message.guild);
+
     // A reply that is just one emoji becomes a reaction instead of a message.
-    if (isSingleEmoji(answer)) {
+    if (isSingleEmoji(shown)) {
       try {
-        await message.react(answer);
+        await message.react(shown);
         return;
       } catch (err) {
         console.error("react failed, replying instead:", err.message);
       }
     }
 
-    const [first, ...rest] = splitMessage(answer);
+    const [first, ...rest] = splitMessage(shown);
     let last = await message.reply({ content: first, allowedMentions: { repliedUser: true, parse: [] } });
     for (const part of rest) {
       last = await last.reply({ content: part, allowedMentions: { parse: [] } });
