@@ -5,7 +5,11 @@ const TOKEN = process.env.BOT_TOKEN;
 const LLM_URL = (process.env.LLM_URL || "http://127.0.0.1:8080").replace(/\/$/, "");
 const PREFIX = process.env.PREFIX || "!gpt";
 const MAX_HISTORY = Number(process.env.MAX_HISTORY || 80); // messages of memory kept per channel
-const PROMPT_FILE = new URL("./prompt.txt", import.meta.url);
+// Comma-separated channel/thread IDs the bot answers in. Empty = everywhere (including DMs).
+const ALLOWED_CHANNELS = new Set(
+  (process.env.ALLOWED_CHANNELS || "").split(",").map((s) => s.trim()).filter(Boolean),
+);
+const PROMPT_FILE =new URL("./prompt.txt", import.meta.url);
 const HISTORY_FILE = new URL("./history.json", import.meta.url);
 
 // Re-read on every request so edits to prompt.txt apply without a restart.
@@ -173,6 +177,7 @@ async function respond(message) {
 
 client.on("messageCreate", async (message) => {
   if (message.author.bot) return;
+  if (ALLOWED_CHANNELS.size && !ALLOWED_CHANNELS.has(message.channelId)) return;
 
   const hasPrefix = message.content.toLowerCase().startsWith(PREFIX);
   if (!hasPrefix && !(await isReplyToBot(message))) return;
@@ -194,7 +199,7 @@ client.on("messageCreate", async (message) => {
 });
 
 client.once("clientReady", () => {
-  console.log(`Logged in as ${client.user.tag}. LLM: ${LLM_URL}`);
+  console.log(`Logged in as ${client.user.tag}. LLM: ${LLM_URL}. Channels: ${ALLOWED_CHANNELS.size ? [...ALLOWED_CHANNELS].join(", ") : "all"}`);
 });
 
 client.login(TOKEN);
