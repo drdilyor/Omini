@@ -5,6 +5,7 @@ const TOKEN = process.env.BOT_TOKEN;
 const LLM_URL = (process.env.LLM_URL || "http://127.0.0.1:8080").replace(/\/$/, "");
 const PREFIX = process.env.PREFIX || "!gpt";
 const MAX_HISTORY = Number(process.env.MAX_HISTORY || 20); // messages of memory kept per channel
+const RESET_USERS = (process.env.RESET_USERS || "").split(",").filter(Boolean); // user IDs; empty means anyone
 const PROMPT_FILE = new URL("./prompt.txt", import.meta.url);
 const HISTORY_FILE = new URL("./history.json", import.meta.url);
 
@@ -216,7 +217,9 @@ client.on("messageCreate", async (message) => {
     await message.reply(`Usage: \`${PREFIX} <your message>\` · \`${PREFIX} reset\` clears the memory`);
     return;
   }
-  if (hasPrefix && stripPrefix(message.content).toLowerCase() === "reset") {
+  // In a server, a reset from anyone not in RESET_USERS goes to the model like any other message.
+  const canReset = !message.guildId || !RESET_USERS.length || RESET_USERS.includes(message.author.id);
+  if (hasPrefix && canReset && stripPrefix(message.content).toLowerCase() === "reset") {
     enqueue(contextKey(message), async () => {
       delete histories[contextKey(message)];
       saveHistories();
