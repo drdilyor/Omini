@@ -68,14 +68,7 @@ const client = new Client({
 const stripPrefix = (text) =>
   text.toLowerCase().startsWith(PREFIX) ? text.slice(PREFIX.length).trim() : text.trim();
 
-// "username [roles: Admin, Mod]" — roles highest first, @everyone omitted. No roles in DMs.
-function speakerTag(message) {
-  const roles = message.member?.roles.cache
-    .filter((r) => r.id !== message.guild.id)
-    .sort((a, b) => b.position - a.position)
-    .map((r) => r.name);
-  return roles?.length ? `${message.author.username} [roles: ${roles.join(", ")}]` : message.author.username;
-}
+const speakerTag = (message) => message.author.username;
 
 async function askLLM(messages) {
   const res = await fetch(`${LLM_URL}/v1/chat/completions`, {
@@ -169,7 +162,16 @@ client.on("messageCreate", async (message) => {
   const hasPrefix = message.content.toLowerCase().startsWith(PREFIX);
   if (!hasPrefix && !(await isReplyToBot(message))) return;
   if (hasPrefix && !stripPrefix(message.content)) {
-    await message.reply(`Usage: \`${PREFIX} <your message>\``);
+    await message.reply(`Usage: \`${PREFIX} <your message>\` · \`${PREFIX} reset\` clears this channel's memory`);
+    return;
+  }
+  if (hasPrefix && stripPrefix(message.content).toLowerCase() === "reset") {
+    enqueue(message.channelId, async () => {
+      delete histories[message.channelId];
+      saveHistories();
+      console.log(`memory reset in channel ${message.channelId} by ${message.author.username}`);
+      await message.reply("🧹 Memory wiped for this channel.").catch(() => {});
+    });
     return;
   }
 

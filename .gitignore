@@ -1,5 +1,5 @@
 node_modules/
 .env
 *.log
-history.json
+history*.json
 history.json.tmp
