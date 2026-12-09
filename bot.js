@@ -99,6 +99,8 @@ function cleanReply(text, username) {
   return text || "...";
 }
 
+const isSingleEmoji = (text) => /^\p{RGI_Emoji}$/v.test(text);
+
 // Discord limits messages to 2000 chars.
 function splitMessage(text, limit = 2000) {
   const parts = [];
@@ -139,6 +141,16 @@ async function respond(message) {
     history.push(turn, { role: "assistant", content: answer });
     trimHistory(history);
     saveHistories();
+
+    // A reply that is just one emoji becomes a reaction instead of a message.
+    if (isSingleEmoji(answer)) {
+      try {
+        await message.react(answer);
+        return;
+      } catch (err) {
+        console.error("react failed, replying instead:", err.message);
+      }
+    }
 
     const [first, ...rest] = splitMessage(answer);
     let last = await message.reply({ content: first, allowedMentions: { repliedUser: true, parse: [] } });
