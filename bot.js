@@ -4,7 +4,8 @@ import { Client, GatewayIntentBits, Partials } from "discord.js";
 const TOKEN = process.env.BOT_TOKEN;
 const LLM_URL = (process.env.LLM_URL || "http://127.0.0.1:8080").replace(/\/$/, "");
 const PREFIX = process.env.PREFIX || "!gpt";
-const MAX_HISTORY = Number(process.env.MAX_HISTORY || 20); // messages of memory kept per channel
+const MAX_HISTORY = Number(process.env.MAX_HISTORY || 40); // messages of memory kept per channel
+const MAX_HISTORY_TOKENS = Number(process.env.MAX_HISTORY_TOKENS || 3000); // so a few lean proofs don't crowd out the chat
 const RESET_USERS = (process.env.RESET_USERS || "").split(",").filter(Boolean); // user IDs; empty means anyone
 const PROMPT_FILE = new URL("./prompt.txt", import.meta.url);
 const HISTORY_FILE = new URL("./history.json", import.meta.url);
@@ -38,11 +39,14 @@ function saveHistories() {
   renameSync(tmp, HISTORY_FILE);
 }
 
-// Trim five at a time rather than one message at a time, so the prompt prefix
-// stays identical for a few requests and llama-server's KV cache is reused.
+// About 3.25 characters per token for MiniCPM5 on this server's chat, plus a few for the chat template.
+const estimateTokens = (history) => history.reduce((n, m) => n + Math.ceil(m.content.length / 3.25) + 4, 0);
+
+// Past either limit, trim down to three quarters of both rather than one message at a time, so the
+// prompt prefix stays identical for a while and llama-server's KV cache is reused.
 function trimHistory(history) {
-  if (history.length <= MAX_HISTORY) return;
-  history.splice(0, history.length - (MAX_HISTORY - 5));
+  if (history.length <= MAX_HISTORY && estimateTokens(history) <= MAX_HISTORY_TOKENS) return;
+  while (history.length > MAX_HISTORY * 0.75 || estimateTokens(history) > MAX_HISTORY_TOKENS * 0.75) history.shift();
   while (history.length && history[0].role !== "user") history.shift();
 }
 
